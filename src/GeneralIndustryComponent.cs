@@ -100,9 +100,13 @@ namespace GeneralWaybilling
             return checkLoad == targetLoad;
         }
 
+        /// <summary>
+        /// Always returns false because this composite does not draw from industry storage directly;
+        /// individual member loaders handle loading and must not be throttled by an extra drawer count.
+        /// </summary>
         public override bool FillsCarsFrom(Load drawLoad)
         {
-            return targetDestinationType == AutoDestinationType.Empty && drawLoad?.id == targetLoad.id;
+            return false;
         }
 
         /// <summary>
