@@ -85,7 +85,8 @@
   <!-- Dedicated Test Target: Trigger with `dotnet build -c Release -t:Test` -->
   <Target Name="Test" DependsOnTargets="Build">
     <PropertyGroup>
-      <GameModDir Condition="'$(GameModDir)' == ''">$(RailroaderGameDir)\Mods\CRZBP.GeneralWaybilling</GameModDir>
+      <RailroaderModsDir Condition="'$(RailroaderModsDir)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.MyDocuments))\Railroader\Mods</RailroaderModsDir>
+      <GameModDir Condition="'$(GameModDir)' == ''">$(RailroaderModsDir)\CRZBP.GeneralWaybilling</GameModDir>
     </PropertyGroup>
     <ItemGroup>
       <ModAssembly Include="$(TargetDir)GeneralWaybilling.dll" />

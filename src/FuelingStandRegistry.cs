@@ -19,6 +19,7 @@ namespace GeneralWaybilling
     {
         public const float SpottingHalfLengthMeters = 3f;
         public const float TrackSearchRadiusMeters = 15f;
+        private const string RepairPartsLoadId = "rr/repair-parts";
 
         private static readonly Dictionary<string, FuelingStandLoader> componentsByIdentifier =
             new Dictionary<string, FuelingStandLoader>(StringComparer.Ordinal);
@@ -133,20 +134,77 @@ namespace GeneralWaybilling
                 FindObjectsInactive.Include,
                 FindObjectsSortMode.None);
 
-            if (sceneLoaders == null || sceneLoaders.Length == 0)
+            if (sceneLoaders != null && sceneLoaders.Length > 0)
+            {
+                IEnumerable<IGrouping<(Industry Industry, Load Load), (CarLoadTargetLoader Loader, Industry? Industry)>> groupedStands = sceneLoaders
+                    .Select(loader => (Loader: loader, Industry: ResolveRepairStation(loader, repairStationsById)))
+                    .Where(entry => entry.Industry != null)
+                    .GroupBy(entry => (Industry: entry.Industry!, Load: entry.Loader.load));
+
+                foreach (IGrouping<(Industry Industry, Load Load), (CarLoadTargetLoader Loader, Industry? Industry)> group in groupedStands)
+                {
+                    RegisterStandGroup(group.Key.Industry, group.Key.Load, group.Select(g => g.Loader));
+                }
+            }
+
+            DiscoverRepairPartsLoaders(repairStationsById.Values);
+        }
+
+        /// <summary>
+        /// Discovers repair-parts <see cref="IndustryUnloader"/> components on repair stations and registers
+        /// outbound loading destinations that reuse their existing track spans and shared storage.
+        /// </summary>
+        private static void DiscoverRepairPartsLoaders(IEnumerable<Industry> repairStations)
+        {
+            foreach (Industry industry in repairStations)
+            {
+                List<IndustryUnloader> unloaders = industry.Components
+                    .OfType<IndustryUnloader>()
+                    .Where(u => string.Equals(u.loadId, RepairPartsLoadId, StringComparison.Ordinal) &&
+                                u.load != null &&
+                                u.trackSpans != null &&
+                                u.trackSpans.Length > 0)
+                    .OrderBy(u => u.subIdentifier, StringComparer.Ordinal)
+                    .ToList();
+
+                bool multiple = unloaders.Count > 1;
+                for (int i = 0; i < unloaders.Count; i++)
+                {
+                    RegisterRepairPartsUnloader(industry, unloaders[i], i, multiple);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Registers an outbound repair-parts loader reusing the unloader's track spans if not already registered.
+        /// </summary>
+        private static void RegisterRepairPartsUnloader(Industry industry, IndustryUnloader unloader, int index, bool multiple)
+        {
+            Load load = unloader.load;
+            string subId = multiple ? $"repair_parts_load_{index}" : "repair_parts_load";
+            string identifier = industry.identifier + "." + subId;
+
+            if (componentsByIdentifier.ContainsKey(identifier))
             {
                 return;
             }
 
-            IEnumerable<IGrouping<(Industry Industry, Load Load), (CarLoadTargetLoader Loader, Industry? Industry)>> groupedStands = sceneLoaders
-                .Select(loader => (Loader: loader, Industry: ResolveRepairStation(loader, repairStationsById)))
-                .Where(entry => entry.Industry != null)
-                .GroupBy(entry => (Industry: entry.Industry!, Load: entry.Loader.load));
+            FuelingStandLoader? existing = industry.Components
+                .OfType<FuelingStandLoader>()
+                .FirstOrDefault(c => c.Identifier == identifier);
 
-            foreach (IGrouping<(Industry Industry, Load Load), (CarLoadTargetLoader Loader, Industry? Industry)> group in groupedStands)
+            if (existing != null)
             {
-                RegisterStandGroup(group.Key.Industry, group.Key.Load, group.Select(g => g.Loader));
+                componentsByIdentifier[identifier] = existing;
+                return;
             }
+
+            string displayName = BuildDisplayName(load, index, multiple);
+            FuelingStandLoader component = new FuelingStandLoader(industry, load, unloader, subId, displayName, unloader.trackSpans.ToArray());
+            industry.Components.Add(component);
+            componentsByIdentifier[identifier] = component;
+
+            ModEntryPoint.Log.Info($"Registered repair parts loading destination: '{displayName}' ({identifier}), rate={unloader.carUnloadRate}/day.");
         }
 
         /// <summary>

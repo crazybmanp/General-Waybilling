@@ -10,20 +10,21 @@ using UnityEngine;
 namespace GeneralWaybilling
 {
     /// <summary>
-    /// Industry component representing a repair/service station fueling stand
-    /// (such as a coal tower or diesel fuel stand) as an outbound loading destination.
-    /// Allows empty freight cars to be waybilled to the spout to load fuel from station storage.
+    /// Industry component representing a repair/service station supply loader
+    /// (such as a coal tower, diesel fuel stand, or repair parts track) as an outbound loading destination.
+    /// Allows empty freight cars to be waybilled to the station to load supplies from station storage.
     /// </summary>
     public sealed class FuelingStandLoader : IndustryComponent
     {
         private readonly Load targetLoad;
-        private readonly CarLoadTargetLoader fuelingStand;
+        private readonly CarLoadTargetLoader? fuelingStand;
+        private readonly Func<float, float> maxQuantityForDeltaTime;
         private readonly List<IOpsCar> matchingCarsBuffer = new List<IOpsCar>();
         private readonly Comparison<IOpsCar> compareByLoadDescending;
 
         public Load TargetLoad => targetLoad;
 
-        public CarLoadTargetLoader FuelingStand => fuelingStand;
+        public CarLoadTargetLoader? FuelingStand => fuelingStand;
 
         /// <summary>
         /// Initializes a fueling stand loading component bound to a repair station, load type,
@@ -36,6 +37,56 @@ namespace GeneralWaybilling
             string subId,
             string displayName,
             TrackSpan spottingSpan)
+            : this(
+                industry,
+                load,
+                subId,
+                displayName,
+                new TrackSpan[] { spottingSpan ?? throw new ArgumentNullException(nameof(spottingSpan)) },
+                dt => (fuelingStand != null && fuelingStand.outputRate > 0f) ? fuelingStand.outputRate * dt : 0f)
+        {
+            if (fuelingStand == null)
+            {
+                throw new ArgumentNullException(nameof(fuelingStand));
+            }
+
+            this.fuelingStand = fuelingStand;
+        }
+
+        /// <summary>
+        /// Initializes a supply loading component bound to a repair station's existing <see cref="IndustryUnloader"/>
+        /// (such as repair parts), reusing its track spans and daily transfer rate.
+        /// </summary>
+        public FuelingStandLoader(
+            Industry industry,
+            Load load,
+            IndustryUnloader sourceUnloader,
+            string subId,
+            string displayName,
+            TrackSpan[] spottingSpans)
+            : this(
+                industry,
+                load,
+                subId,
+                displayName,
+                spottingSpans,
+                dt => (sourceUnloader != null && sourceUnloader.carUnloadRate > 0f)
+                    ? RateToValue(sourceUnloader.carUnloadRate, dt)
+                    : 0f)
+        {
+            if (sourceUnloader == null)
+            {
+                throw new ArgumentNullException(nameof(sourceUnloader));
+            }
+        }
+
+        private FuelingStandLoader(
+            Industry industry,
+            Load load,
+            string subId,
+            string displayName,
+            TrackSpan[] spottingSpans,
+            Func<float, float> maxQuantityForDeltaTime)
         {
             if (industry is null)
             {
@@ -45,26 +96,22 @@ namespace GeneralWaybilling
             {
                 throw new ArgumentNullException(nameof(load));
             }
-            if (fuelingStand == null)
-            {
-                throw new ArgumentNullException(nameof(fuelingStand));
-            }
             if (string.IsNullOrEmpty(subId))
             {
                 throw new ArgumentNullException(nameof(subId));
             }
-            if (spottingSpan == null)
+            if (spottingSpans is null || spottingSpans.Length == 0)
             {
-                throw new ArgumentNullException(nameof(spottingSpan));
+                throw new ArgumentException("At least one spotting span is required.", nameof(spottingSpans));
             }
 
             Industry = industry;
             targetLoad = load;
-            this.fuelingStand = fuelingStand;
+            this.maxQuantityForDeltaTime = maxQuantityForDeltaTime ?? throw new ArgumentNullException(nameof(maxQuantityForDeltaTime));
 
             subIdentifier = subId;
             name = displayName;
-            trackSpans = new TrackSpan[] { spottingSpan };
+            trackSpans = spottingSpans;
             carTypeFilter = load.carTypeFilter;
             sharedStorage = true;
 
@@ -108,18 +155,13 @@ namespace GeneralWaybilling
         }
 
         /// <summary>
-        /// Loads compatible cars spotted under the spout from station storage at the stand's outputRate,
+        /// Loads compatible cars spotted on the component's spans from station storage at its configured rate,
         /// clearing or cycling the waybill once each car is full.
         /// </summary>
         public override void Service(IIndustryContext ctx)
         {
-            if (fuelingStand == null || fuelingStand.outputRate <= 0f)
-            {
-                return;
-            }
-
             float available = ctx.AvailableToDraw(targetLoad);
-            float remainingRate = fuelingStand.outputRate * ctx.DeltaTime;
+            float remainingRate = maxQuantityForDeltaTime(ctx.DeltaTime);
             if (available <= 0f || remainingRate <= 0f)
             {
                 return;
