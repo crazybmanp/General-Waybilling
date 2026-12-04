@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+- Added outbound loading support for **Repair Parts** at repair stations, allowing empty cars to be waybilled (`When Empty -> From stock`) to load repair parts from station storage.
+- Fixed multi-spur industries with shared cargo storage loading more slowly when their storage pile is low, caused by the general destination being counted as an extra active loader (reported by **ashenmare**).
+
 ## 0.3.0
 - Added **Area-level** general waybill destinations whenever multiple industries in an area share a captive loading or unloading cargo (e.g., `Sylva - Pulpwood` covering both Sylva Paperboard and Parson's Tannery, and `Alarka - Copper Ore` covering Alarka Copper Co. M1 and M2).
 - Added support for general **unloading** destinations for industries with multiple captive unloading spurs for the same cargo.
